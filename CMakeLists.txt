@@ -43,6 +43,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         bsp/Src/ws2812_h723.c
         bsp/Src/bsp_can.c
         bsp/Inc/bsp_can.h
+        bsp/Src/bsp_imu.c
+        bsp/Inc/bsp_imu.h
 )
 
 # Add STM32CubeMX generated sources

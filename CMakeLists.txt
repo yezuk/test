@@ -41,6 +41,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         components/Inc/command.h
         bsp/Inc/ws2812_h723.h
         bsp/Src/ws2812_h723.c
+        bsp/Src/bsp_can.c
+        bsp/Inc/bsp_can.h
 )
 
 # Add STM32CubeMX generated sources
@@ -58,6 +60,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
         bsp/buzzer/buzzer.c
         bsp/Src/uart.c
         components/Src/command.c
+        bsp/Src/bsp_can.c
 )
 
 # Add include paths

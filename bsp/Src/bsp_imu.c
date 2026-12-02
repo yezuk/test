@@ -6,10 +6,6 @@
 #include "spi.h"
 #include "bsp_imu.h"
 
-/* 加速度计和陀螺仪共用一条 SPI：SPI2
- * 注意：片选由板级/上层负责，本文件只做 SPI 收发。
- *       若改为软件片选，在 acc_xfer / gyro_xfer 里操作：
- *       加速度计 CS -> PC0，陀螺仪 CS -> PC3 */
 #define IMU_SPI        (&hspi2)
 #define IMU_TIMEOUT    100     /* ms */
 

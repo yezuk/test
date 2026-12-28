@@ -11,7 +11,7 @@
 // 循环缓冲区大小
 #define BUFFER_SIZE 128
 // 循环缓冲区
-uint8_t buffer[BUFFER_SIZE];
+extern uint8_t buffer[BUFFER_SIZE];
 
 uint8_t Command_Write(uint8_t *data, uint8_t length);
 

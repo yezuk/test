@@ -131,12 +131,18 @@ void MX_FREERTOS_Init(void) {
 void StartDefaultTask(void *argument)
 {
   /* USER CODE BEGIN StartDefaultTask */
+            // PID_Init(&pos_pid, 100.0f, 0.0f, 0.0f, 200.0f, 200.0f);
   /* Infinite loop */
   for(;;)
   {
-    const char *msg = "task1\r\n";
-    HAL_UART_Transmit(&huart10,msg,5,100);
-    osDelay(200);
+    // float angle = (float)m1.ecd * 6.2831853f / 8192.0f;  // 0~2π rad
+    // float angle_target=1.57f; //弧度制90
+    // float speed_target = PID_Calc(&pos_pid,angle_target, angle);
+    // float curr = PID_Calc(&spd_pid, speed_target, (float)m1.speed_rpm);
+    //
+    // gm6020_set_current(&m1, curr);
+    // gm6020_flush(&m1);
+     osDelay(1);
   }
   /* USER CODE END StartDefaultTask */
 }
@@ -151,14 +157,14 @@ void StartDefaultTask(void *argument)
 void StartTask02(void *argument)
 {
   /* USER CODE BEGIN StartTask02 */
-  PID_Init(&spd_pid, 0.5f, 0.05f, 0.0f, 24.0f, 1000.0f);
+  PID_Init(&spd_pid, 0.01f, 0.001f, 0.0f, 1.0f, 500.0f);
   /* Infinite loop */
   for(;;)
   {
     float target_rpm = 60.0f;                       /* 目标转速 */
-    float volt = PID_Calc(&spd_pid, target_rpm, (float)m1.speed_rpm);
+    float curr = PID_Calc(&spd_pid, target_rpm, (float)m1.speed_rpm);
 
-    gm6020_set_voltage(&m1, volt);                  /* 写目标 */
+    gm6020_set_current(&m1, curr);                  /* 写目标 */
     gm6020_flush(&m1);
     osDelay(1);
 

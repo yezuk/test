@@ -67,6 +67,15 @@ void gm6020_set_voltage(gm6020_t *m, float voltage)
     m->cmd_raw = (int16_t)raw;
 }
 
+void gm6020_set_current(gm6020_t *m, float current_a)
+{
+    if (m == NULL) return;
+    float raw = current_a / GM6020_CURR_MAX * GM6020_CURR_CMD_MAX;
+    if (raw >  GM6020_CURR_CMD_MAX) raw =  GM6020_CURR_CMD_MAX;
+    if (raw < -GM6020_CURR_CMD_MAX) raw = -GM6020_CURR_CMD_MAX;
+    m->cmd_raw = (int16_t)raw;
+}
+
 //把整组 4 个槽位打包成 8 字节大端发送
 int gm6020_flush(gm6020_t *m)
 {

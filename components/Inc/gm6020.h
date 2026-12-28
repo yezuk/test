@@ -17,6 +17,8 @@
 
 #define GM6020_CMD_MAX         25000.0f
 #define GM6020_VOLT_MAX        24.0f   // 电压满量程 V
+#define GM6020_CURR_CMD_MAX  16384.0f
+#define GM6020_CURR_MAX      3.0f
 
 typedef struct gm6020      gm6020_t;
 typedef struct gm6020_group gm6020_group_t;
@@ -49,7 +51,8 @@ int  gm6020_init(gm6020_t *m, uint8_t id, gm6020_group_t *g);
 
 // 设电压目标（单位 V）只写不发
 void gm6020_set_voltage(gm6020_t *m, float voltage);
-
+//设电流目标（单位A）只写不发
+void gm6020_set_current(gm6020_t *m, float current_a);
 // 把整组 4 个槽位打包成一帧 8 字节发出去：返回 0 成功
 int  gm6020_flush(gm6020_t *m);
 

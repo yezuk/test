@@ -28,6 +28,7 @@
 /* USER CODE BEGIN Includes */
 #include "gm6020.h"
 #include "pid.h"
+#include "dr16.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -141,6 +142,7 @@ void StartDefaultTask(void *argument)
     //
     // gm6020_set_current(&m1, curr);
     // gm6020_flush(&m1);
+     dr16_update();   /* 解析遥控器 DMA 数据并更新状态 */
      osDelay(1);
   }
   /* USER CODE END StartDefaultTask */

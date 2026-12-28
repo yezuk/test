@@ -6,6 +6,7 @@ uint8_t readIndex = 0;
 // 循环缓冲区写索引
 uint8_t writeIndex = 0;
 
+uint8_t buffer[BUFFER_SIZE];
 /**
 * @brief 增加读索引
 * @param length 要增加的长度

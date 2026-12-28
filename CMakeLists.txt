@@ -51,6 +51,8 @@ add_executable(${CMAKE_PROJECT_NAME}
         components/Src/DMj430p.c
         components/Inc/DMj430p.h
         app/Inc/pid.h
+        components/Src/dr16.c
+        components/Inc/dr16.h
 )
 
 # Add STM32CubeMX generated sources

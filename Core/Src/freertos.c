@@ -23,10 +23,12 @@
 #include "main.h"
 #include "FreeRTOS.h"
 #include "cmsis_os2.h"
+#include "usart.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "gm6020.h"
+#include "pid.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -36,7 +38,10 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+static PID_TypeDef spd_pid;   /* 速度环 */
+static PID_TypeDef pos_pid;   /* 位置环 */
+extern gm6020_t       m1;
+extern gm6020_group_t g1;
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -128,7 +133,8 @@ void StartDefaultTask(void *argument)
   /* USER CODE BEGIN StartDefaultTask */
   /* Infinite loop */
   for(;;)
-  { const char *msg = "task1\r\n";
+  {
+    const char *msg = "task1\r\n";
     HAL_UART_Transmit(&huart10,msg,5,100);
     osDelay(200);
   }
@@ -145,11 +151,16 @@ void StartDefaultTask(void *argument)
 void StartTask02(void *argument)
 {
   /* USER CODE BEGIN StartTask02 */
+  PID_Init(&spd_pid, 0.5f, 0.05f, 0.0f, 24.0f, 1000.0f);
   /* Infinite loop */
   for(;;)
-  {const char *msgg = "task2\r\n";
-    HAL_UART_Transmit(&huart10,msgg,5,100);
-    osDelay(200);
+  {
+    float target_rpm = 60.0f;                       /* 目标转速 */
+    float volt = PID_Calc(&spd_pid, target_rpm, (float)m1.speed_rpm);
+
+    gm6020_set_voltage(&m1, volt);                  /* 写目标 */
+    gm6020_flush(&m1);
+    osDelay(1);
 
   }
   /* USER CODE END StartTask02 */

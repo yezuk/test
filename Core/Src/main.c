@@ -32,6 +32,7 @@
 
 #include "bsp_can.h"
 #include "buzzer.h"
+#include "gm6020.h"
 
 /* USER CODE END Includes */
 
@@ -53,7 +54,8 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-
+extern gm6020_t       m1;
+extern gm6020_group_t g1;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -115,6 +117,13 @@ int main(void)
   MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
   BSP_CAN_Init();
+
+  BSP_CAN_RegisterRxCallback(on_can_rx);
+  gm6020_group_init(&g1, 0, false);   /* ID1~4，电压模式 0x1FF */
+  gm6020_init(&m1, 1, &g1);
+  gm6020_set_voltage(&m1, 2.0f);
+  /*gm6020_flush(&m1);*/
+
   //warning_buzzer();
 
   // HAL_Delay(500);

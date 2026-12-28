@@ -18,7 +18,7 @@ void BSP_CAN_Init(void)
 
     if (HAL_FDCAN_ConfigFilter(&hfdcan1, &sFilterConfig) != HAL_OK)
     {
-        Error_Handler();//配置失败卡这里
+        Error_Handler();//配置失败
     }
 
     HAL_FDCAN_Start(&hfdcan1);

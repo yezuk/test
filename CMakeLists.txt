@@ -45,11 +45,12 @@ add_executable(${CMAKE_PROJECT_NAME}
         bsp/Inc/bsp_can.h
         bsp/Src/bsp_imu.c
         bsp/Inc/bsp_imu.h
-        components/Src/motor.c
-        components/Inc/motor.h
         app/Src/pid.c
         components/Src/gm6020.c
         components/Inc/gm6020.h
+        components/Src/DMj430p.c
+        components/Inc/DMj430p.h
+        app/Inc/pid.h
 )
 
 # Add STM32CubeMX generated sources
@@ -68,7 +69,6 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
         bsp/Src/uart.c
         components/Src/command.c
         bsp/Src/bsp_can.c
-        components/Src/motor.c
 )
 
 # Add include paths

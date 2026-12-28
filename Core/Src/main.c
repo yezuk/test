@@ -36,6 +36,7 @@
 #include "buzzer.h"
 #include "gm6020.h"
 #include "uart.h"
+#include "dr16.h"
 
 /* USER CODE END Includes */
 
@@ -124,6 +125,8 @@ int main(void)
   BSP_CAN_Init();
   bsp_uart_rx_init(E_UART_10);
   imu_init();
+
+  dr16_init();
 
   BSP_CAN_RegisterRxCallback(on_can_rx);
   gm6020_group_init(&g1, 0,true);

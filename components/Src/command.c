@@ -6,6 +6,9 @@ uint8_t readIndex = 0;
 // 循环缓冲区写索引
 uint8_t writeIndex = 0;
 
+/* DMA 接收缓冲：默认 .bss 在 DTCM，DMA1 访问不到，必须放 SRAM4(D3)。
+   链接脚本已定义 .sram4_dma >RAM_D3；32 字节对齐便于缓存行操作 */
+__attribute__((section(".sram4_dma"), aligned(32)))
 uint8_t buffer[BUFFER_SIZE];
 /**
 * @brief 增加读索引

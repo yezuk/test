@@ -4,14 +4,11 @@ cmake-build-*/
 CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
-*.ioc
 *.mxproject
 /.cproject
 /.project
 /.launches/
 /.settings/
-/Drivers/
-/Middlewares/
 *.o
 *.obj
 *.hex

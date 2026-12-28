@@ -12,13 +12,19 @@ static bsp_uart_handle_t *handle[BSP_UART_DEVICE_COUNT] ={
 
 };
 
+/* DMA 落地缓冲：与指令环形队列 buffer 分开，DMA 只写这里，
+   回调再拷入队列，避免 DMA 覆盖未解析数据。放 SRAM4（DMA1 可达，DTCM 不可达） */
+#define UART_DMA_RX_SIZE 64u
+__attribute__((section(".sram4_dma"), aligned(32)))
+static uint8_t dma_rx_buf[UART_DMA_RX_SIZE];
+
 /**
  * @brief  初始化对应串口 DMA 接收
  */
 void bsp_uart_rx_init(bsp_uart_e device)
 {
  if (device >= BSP_UART_DEVICE_COUNT || handle[device] == NULL) return;
- HAL_UARTEx_ReceiveToIdle_DMA(handle[device], buffer, BUFFER_SIZE);
+ HAL_UARTEx_ReceiveToIdle_DMA(handle[device], dma_rx_buf, UART_DMA_RX_SIZE);
 
  // 可选：关闭 DMA 半传输中断，避免触发多余的回调
  __HAL_DMA_DISABLE_IT(handle[device]->hdmarx, DMA_IT_HT);
@@ -40,8 +46,18 @@ void bsp_uart_rx_init(bsp_uart_e device)
  }
  if (device >= BSP_UART_DEVICE_COUNT) return;
 
-   bsp_uart_send(E_UART_10,buffer,1);
+   /* 若 DCache 开启，先失效落地缓冲对应缓存行，确保读到 DMA 写入的新字节；
+      DCache 未开启时该操作无副作用 */
+   SCB_InvalidateDCache_by_Addr((uint32_t *)dma_rx_buf, (int32_t)UART_DMA_RX_SIZE);
 
- HAL_UARTEx_ReceiveToIdle_DMA(huart, buffer, BUFFER_SIZE);
+   /* 把本次收到的字节写入指令环形队列（内部推进 writeIndex），
+      上层用 Command_GetCommand() 解析完整指令 */
+   if (Size > 0u && Size <= UART_DMA_RX_SIZE) {
+       Command_Write(dma_rx_buf, (uint8_t)Size);
+   }
+
+   /* NORMAL 模式 DMA 收完即停，重新挂接收 */
+   HAL_UARTEx_ReceiveToIdle_DMA(huart, dma_rx_buf, UART_DMA_RX_SIZE);
+   __HAL_DMA_DISABLE_IT(huart->hdmarx, DMA_IT_HT);
  };
 

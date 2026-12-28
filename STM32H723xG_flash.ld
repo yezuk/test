@@ -230,6 +230,15 @@ SECTIONS
   PROVIDE( __bss_start = __tbss_start );
   PROVIDE( __bss_size = __bss_end - __bss_start );
 
+  /* DMA 专用缓冲：SRAM4(D3域)，DMA1 可访问（DTCM 不可达）。
+     dr16.c 的接收缓冲通过 section(".sram4_dma") 放在这里 */
+  .sram4_dma (NOLOAD) : ALIGN(32)
+  {
+    *(.sram4_dma)
+    *(.sram4_dma*)
+    . = ALIGN(4);
+  } >RAM_D3
+
   /* User_heap_stack section, used to check that there is enough RAM left */
   ._user_heap_stack (NOLOAD) :
   {

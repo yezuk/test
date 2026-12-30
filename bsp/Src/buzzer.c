@@ -102,7 +102,7 @@ static void buzzer_set_note(uint16_t note)
     __HAL_TIM_SET_COMPARE(&htim12, TIM_CHANNEL_2, tone[note] / 2U);
 }
 
-/* TIM12 时钟 192 MHz，PSC=191 后得到 1 MHz，tone[] 才能直接用 */
+
 void buzzer_init(void)
 {
     __HAL_TIM_SET_PRESCALER(&htim12, 191U);

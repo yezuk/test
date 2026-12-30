@@ -237,7 +237,7 @@ CubeMX 仅在需要修改外设/时钟配置时才用得上（打开根目录的
 | CMake | ≥ 3.22 | [cmake.org](https://cmake.org/download/) |
 | Ninja | 任意较新版 | [GitHub Releases](https://github.com/ninja-build/ninja/releases) 下载单文件，放进 PATH |
 | STM32CubeMX | ≥ 6.x（可选） | [ST 官网](https://www.st.com/en/development-tools/stm32cubemx.html)，仅修改外设/时钟配置时需要，编译不需要 |
-| STM32CubeProgrammer | 任意 | 烧录用；或用 OpenOCD / pyocd |
+| OpenOCD | 任意较新版 | 通过 `stm32h723-stlink.cfg` 经 ST-LINK 烧录/调试 |
 | Git | 任意 | 拉代码 |
 
 Windows 下推荐直接用 **CLion**（自带 CMake/Ninja，识别 `CMakePresets.json`）或 VS Code + CMake Tools 插件。
@@ -275,25 +275,51 @@ Release 版把 `Debug` 换成 `Release`（-Os 优化）。
 
 CLion 用户：直接打开工程目录，CMake Profile 会自动识别 Debug/Release 预设，点构建即可。
 
-### 4. 烧录
+### 4. 烧录（ST-LINK + OpenOCD）
 
-**STM32CubeProgrammer（推荐，配 ST-LINK）**：
+使用现成的 OpenOCD 配置文件：
 
-```bash
-# 命令行方式（CubeProgrammer 的 bin 目录需在 PATH）
-STM32_Programmer_CLI -c port=SWD -w build/Debug/32H723.elf -rst
+```text
+E:\env\openocd\scripts\stm32h723-stlink.cfg
 ```
 
-或图形界面连接 ST-LINK → 选 elf → Download。
+该文件已经 `source interface/stlink.cfg` 和 `target/stm32h7x.cfg`，适用于 STM32H723 单核单 bank，
+不需要再额外设置 `DUAL_CORE` / `DUAL_BANK`。
 
-**OpenOCD**：
+在工程根目录，PowerShell 执行：
+
+```powershell
+& "E:\env\openocd\bin\openocd.exe" `
+  -s "E:\env\openocd\share\openocd\scripts" `
+  -f "E:\env\openocd\scripts\stm32h723-stlink.cfg" `
+  -c "program build/Debug/32H723.elf verify reset exit"
+```
+
+如果 `openocd` 已经在 PATH 中，也可以写成：
 
 ```bash
-openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
+openocd -s "E:/env/openocd/share/openocd/scripts" \
+        -f "E:/env/openocd/scripts/stm32h723-stlink.cfg" \
         -c "program build/Debug/32H723.elf verify reset exit"
 ```
 
-板载 Type-C 口即 ST-LINK（DM-MC-Board02），无需额外调试器。
+说明：
+
+- `-f` 指定的是本工程使用的 STM32H723 + ST-LINK 配置文件；
+- `-s` 是 OpenOCD 标准脚本搜索路径，配置文件里的 `interface/stlink.cfg` 和 `target/stm32h7x.cfg` 会从该目录查找；
+- `program ... verify reset exit` 表示烧录 ELF、校验、复位并退出；
+- 烧录前需要先编译生成 `build/Debug/32H723.elf`；
+- 板载 Type-C 口即 ST-LINK（DM-MC-Board02），无需额外调试器；
+- 如果换到另一台电脑，把上面路径改成该机器的 OpenOCD 和 cfg 实际路径；
+- 如果使用克隆版 ST-LINK 连接不稳定，可以取消配置文件第 19 行 `adapter speed 1000` 的注释后再试。
+
+只启动 GDB Server、不立即烧录时：
+
+```powershell
+& "E:\env\openocd\bin\openocd.exe" -s "E:\env\openocd\share\openocd\scripts" -f "E:\env\openocd\scripts\stm32h723-stlink.cfg"
+```
+
+然后 GDB 连接 `target extended-remote :3333`。
 
 ### 修改外设配置（可选，需要 CubeMX）
 

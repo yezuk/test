@@ -1,6 +1,3 @@
-//
-// Created by shengye on 2026/11/30.
-//
 #include "bmi088_reg.h"
 #include "gpio.h"
 #include "spi.h"
@@ -21,7 +18,7 @@
 #define GYRO_CS_HIGH()                                                      \
     HAL_GPIO_WritePin(GPIOC,GPIO_PIN_3, GPIO_PIN_SET)
 
-/* 加速度计：读时先发 "reg|0x80 + 1 字节 dummy"，写时发 "reg & 0x7F + 数据" */
+//-------------- 加速度计
 static uint8_t acc_read(uint8_t reg, uint8_t *buf, uint8_t len)
 {
     ACCEL_CS_LOW();
@@ -108,9 +105,8 @@ uint8_t imu_init(void)
 
     /* ---- 加速度计 ---- */
     acc_write(BMI088_ACC_SOFTRESET, BMI088_ACC_SOFTRESET_VALUE);
-    HAL_Delay(50);          /* 复位后等待，期间不能访问寄存器 */
+    HAL_Delay(50);
 
-    /* 软复位后加速度计接口回到 I2C 模式，第一次 SPI 读用于切到 SPI 模式，结果丢弃 */
     acc_read(BMI088_ACC_CHIP_ID, &id, 1);
     HAL_Delay(1);
 
@@ -121,7 +117,7 @@ uint8_t imu_init(void)
     HAL_Delay(50);
 
     acc_write(BMI088_ACC_PWR_CONF, BMI088_ACC_PWR_ACTIVE_MODE);
-    HAL_Delay(5);           /* 从 suspend 切到 active 需要 5ms */
+    HAL_Delay(5);
 
     /* 加速度计输出速率 100Hz，带宽 normal */
     acc_write(BMI088_ACC_CONF, BMI088_ACC_CONF_MUST_Set | BMI088_ACC_NORMAL | BMI088_ACC_100_HZ);
@@ -160,7 +156,6 @@ uint8_t imu_read_accel(float *x, float *y, float *z)
     if (acc_read(BMI088_ACCEL_XOUT_L, buf, 6U) != IMU_OK)
         return IMU_ERR_SPI;
 
-    /* ±6g 时 1 LSB = 6 / 32768 g */
     imu_parse(buf, x, y, z, IMU_ACC_RANGE_G / 32768.0f);
 
     return IMU_OK;

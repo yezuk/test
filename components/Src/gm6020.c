@@ -55,7 +55,7 @@ int gm6020_init(gm6020_t *m, uint8_t id, gm6020_group_t *g)
     return 0;
 }
 
-/* 设电压目标：电压(V) 换算成原始码 -25000~25000（按 24V 满量程） */
+//设电压目标：电压(V) 24v满
 void gm6020_set_voltage(gm6020_t *m, float voltage)
 {
     if (m == NULL) return;
@@ -112,6 +112,7 @@ int gm6020_parse(gm6020_t *m, const can_frame_t *f)
     m->current   = (int16_t)get_be16(&f->data[4]);
     m->temp      = f->data[6];
     m->online    = true;
+    m->last_rx_tick = HAL_GetTick();
     return 0;
 }
 

@@ -33,8 +33,8 @@ enable_language(C ASM)
 
 # Create an executable object type
 add_executable(${CMAKE_PROJECT_NAME}
-        bsp/buzzer/buzzer.h
-        bsp/buzzer/buzzer.c
+        bsp/Inc/buzzer.h
+        bsp/Src/buzzer.c
         bsp/Inc/uart.h
         bsp/Src/uart.c
         components/Src/command.c
@@ -53,6 +53,12 @@ add_executable(${CMAKE_PROJECT_NAME}
         app/Inc/pid.h
         components/Src/dr16.c
         components/Inc/dr16.h
+        app/Src/attitude.c
+        app/Inc/attitude.h
+        app/Src/vofa.c
+        app/Inc/vofa.h
+        app/Src/motor_control.c
+        app/Inc/motor_control.h
 )
 
 # Add STM32CubeMX generated sources
@@ -67,7 +73,7 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
         bsp/Src/ws2812_h723.c
-        bsp/buzzer/buzzer.c
+        bsp/Src/buzzer.c
         bsp/Src/uart.c
         components/Src/command.c
         bsp/Src/bsp_can.c
@@ -89,6 +95,9 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Remove wrong libob.a library dependency when using cpp files
 list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
+
+# printf 输出浮点数（newlib-nano 默认关闭）
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -u _printf_float)
 
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}

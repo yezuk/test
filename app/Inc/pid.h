@@ -14,7 +14,7 @@ typedef struct {
     float OutMax, OutMin;   // 控制输出限幅
     float IntMax, IntMin;   // 积分限幅
 } PID_TypeDef;
-//初始化
+//初始化 ---------------要根据电流电压换限幅！！！！
 void  PID_Init(PID_TypeDef *pid, float kp, float ki, float kd,
                float out_max, float int_max);
 

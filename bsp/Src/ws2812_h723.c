@@ -1,7 +1,7 @@
 /**
   ******************************************************************************
   * @file    ws2812_h723.c
-  * @brief   WS2812 单灯珠驱动（STM32H723VGTx + SPI1）—— 精简版
+  * @brief   WS2812 单灯珠驱动（STM32H723VGTx + SPI1）
   *
   *   一帧 = 24bit 数据展开成 72 个 SPI bit（9 字节）+ 120 字节 0x00 复位，
   *   一次 HAL_SPI_Transmit 发完，SCK 固定 3.125MHz。
@@ -11,14 +11,16 @@
 #include "ws2812_h723.h"
 #include <string.h>
 
+#include "cmsis_os2.h"
+
 #define RESET_BYTES     120u                        /* 120 x 8 / 3.125MHz ≈ 307us */
 #define DATA_BYTES      9u                          /* 24bit x 3bit / 8           */
 #define FRAME_BYTES     (DATA_BYTES + RESET_BYTES)
 
 static SPI_HandleTypeDef *hspi_ = NULL;
-static uint8_t  frame_[FRAME_BYTES];                /* 发送缓冲（复位段即 0x00）  */
-static uint8_t  rgb_[3]  = { 0u, 0u, 0u };          /* 缓存颜色 r / g / b        */
-static uint8_t  bright_  = 255u;                    /* 全局亮度 0~255            */
+static uint8_t  frame_[FRAME_BYTES];
+static uint8_t  rgb_[3]  = { 0u, 0u, 0u };
+static uint8_t  bright_  = 255u;
 
 /** 按亮度缩放单通道，四舍五入；bright 为 255 时结果等于原值 */
 static uint8_t scale(uint8_t v)
@@ -106,4 +108,38 @@ HAL_StatusTypeDef ws2812_off(void)
 {
     ws2812_set_color(0u, 0u, 0u);
     return ws2812_show();
+}
+
+
+void RGB_ture()
+{
+    ws2812_set_brightness(100);
+    ws2812_set_color_and_show(255,0,0);
+}
+void RGB_DISABLED()
+{
+    ws2812_set_brightness(100);
+    ws2812_set_color_and_show(0,255,0);
+}
+void RGB_RUN()
+{
+    ws2812_set_brightness(100);
+    ws2812_set_color_and_show(0,0,255);
+}
+void RGB_RC_LOST()
+{
+    if ((HAL_GetTick()/250u)&1u)
+ {
+    ws2812_set_brightness(100);
+    ws2812_set_color_and_show(255,255,0);
+ }else{ws2812_off();}
+
+}
+void RGB_FAULT()
+{
+    if ((HAL_GetTick()/250u)&1u)
+    {
+        ws2812_set_brightness(100);
+        ws2812_set_color_and_show(255,0,0);
+    }else{ws2812_off();}
 }

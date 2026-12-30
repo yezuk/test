@@ -1,201 +1,173 @@
-//
-// Created by shengye on 2026/12/28.
-// DR16 接收机驱动实现
-//
-// 接收链路：UART5(100000 8E1) -> DMA1_Stream2 循环模式 -> 环形缓冲
-// dr16_update() 周期取增量字节 -> 滑动窗口找合法帧 -> 解析到状态快照
-//
-// 注意：DMA 缓冲区必须放 DMA1 可访问的内存。
-// 本工程 .bss 默认在 DTCM（DMA1 不可达），因此这里用独立段放 SRAM4(D3)，
-// 链接脚本已加 .sram4_dma >RAM_D3。
-// SRAM4 所在 MPU 子区被禁用，走默认内存属性（DCache 开启时可能可缓存），
-// 故每次读 DMA 缓冲前做 DCache invalidate；DCache 未开启时该操作无副作用。
-//
-
-#include "../Inc/dr16.h"
+/**
+ * @file    dr16.c
+ * @brief   大疆 DR16 遥控器接收驱动（DBUS 协议，DM-MC-Board02 / UART5）
+ *
+ * 协议要点：
+ *   - 100000bps、8 数据位、偶校验、1 停止位（8E1），反相 TTL 电平，
+ *     DM-MC-Board02 板载反相电路，接收机直接插 UART5 口即可；
+ *   - 遥控器与接收机对频后，每 14ms 发一帧 18 字节，帧间有空闲间隔；
+ *   - 通道为 11bit 小端拼接：中位 1024，满行程 ±660。
+ *
+ * 数据流：
+ *   UART5 RX --DMA循环--> dma_rx_buf(SRAM4) --IDLE中断--> frame_buf
+ *   --dr16_update()--> state --dr16_get_state()--> 上层应用
+ *
+ * 上层只用 dr16_init / dr16_update / dr16_get_state 三个接口，
+ * 不接触原始数据包。
+ */
+#include "dr16.h"
 #include "usart.h"
 #include <string.h>
 
-/* DMA 接收缓冲：2 帧余量，SRAM4，32 字节对齐 */
-#define DR16_DMA_BUF_LEN  (DR16_FRAME_LEN * 2u)
+#define DR16_FRAME_LEN    18u     /* DBUS 一帧字节数 */
+#define DR16_CH_CENTER    1024    /* 摇杆/拨轮中位原始值 */
+#define DR16_CH_MAX       660     /* 满行程偏移，超出视为坏帧 */
+#define DR16_OFFLINE_MS   100u    /* 超过该时间无有效帧判为离线 */
+
+/* DMA 落地缓冲必须放 SRAM4：本工程 .bss 默认在 DTCM，DMA1 不可达。
+   32 字节对齐配合 DCache 行维护（DCache 未开启时无副作用） */
 __attribute__((section(".sram4_dma"), aligned(32)))
-static uint8_t dma_buf[DR16_DMA_BUF_LEN];
+static uint8_t dma_rx_buf[DR16_FRAME_LEN];
 
-static dr16_state_t s_state;          /* 最新状态（中断外解析，读取时短暂关中断拷贝） */
-static uint16_t     s_old_pos;        /* 上次读到的 DMA 写位置 */
-static uint8_t      s_win[DR16_FRAME_LEN]; /* 滑动窗口 */
-static uint8_t      s_win_cnt;        /* 窗口内已有字节数 */
-static bool         s_started;
+/* IDLE 中断把整帧拷到这里，dr16_update() 再取走解析 */
+static uint8_t  frame_buf[DR16_FRAME_LEN];
+static volatile bool     frame_ready;
+static volatile uint32_t frame_tick;
 
-/* ---- 帧合法性校验：DR16 各字段取值范围 ---- */
-static bool frame_valid(const uint8_t *p)
+static dr16_state_t state;
+static bool         online;
+
+/* ---------------- 帧解析 ---------------- */
+
+/* 从字节流第 bitpos 位起取一个 11bit 通道（小端），减去中位。
+   4 路摇杆在 b[0..5] 内按 11bit 连续排布（共 44bit），其中 ch2 跨
+   b2/b3/b4 三个字节，故用 64bit 位流统一提取，避免逐通道拼字节出错 */
+static int16_t dr16_channel(const uint8_t *b, uint8_t bitpos)
 {
-    /* 通道 0~3：11bit，中心 1024，范围 364~1684 */
-    uint16_t ch[4];
-    ch[0] = (uint16_t)((p[0] | (p[1] << 8)) & 0x07FF);
-    ch[1] = (uint16_t)(((p[1] >> 3) | (p[2] << 5)) & 0x07FF);
-    ch[2] = (uint16_t)(((p[2] >> 6) | (p[3] << 2) | (p[4] << 10)) & 0x07FF);
-    ch[3] = (uint16_t)(((p[4] >> 1) | (p[5] << 7)) & 0x07FF);
-    for (int i = 0; i < 4; i++) {
-        if (ch[i] < 364u || ch[i] > 1684u) return false;
+    uint64_t v = 0;
+    for (uint8_t i = 0; i < 6u; i++) {
+        v |= (uint64_t)b[i] << (8u * i);
     }
-    /* 拨杆 S1/S2：只允许 1/2/3 */
-    uint8_t s1 = (uint8_t)((p[5] >> 4) & 0x03);
-    uint8_t s2 = (uint8_t)(((p[5] >> 4) & 0x0C) >> 2);
-    if (s1 < 1u || s1 > 3u || s2 < 1u || s2 > 3u) return false;
-    /* 拨轮：11bit，同样限幅 */
-    uint16_t wheel = (uint16_t)((p[16] | (p[17] << 8)) & 0x07FF);
-    if (wheel < 364u || wheel > 1684u) return false;
+    return (int16_t)((v >> bitpos) & 0x07FFu) - DR16_CH_CENTER;
+}
+
+/* 摇杆/拨轮范围校验：坏帧（干扰、错位的字节流）直接丢弃 */
+static bool dr16_frame_valid(const dr16_state_t *s)
+{
+    const int16_t ch[5] = { s->ch0, s->ch1, s->ch2, s->ch3, s->wheel };
+    for (uint8_t i = 0; i < 5u; i++) {
+        if (ch[i] > DR16_CH_MAX || ch[i] < -DR16_CH_MAX) {
+            return false;
+        }
+    }
     return true;
 }
 
-/* ---- 解析一帧到临时状态 ---- */
-static void frame_parse(const uint8_t *p, dr16_state_t *out)
+/* 解析一帧 18 字节。字节布局（大疆 DR16 手册）：
+   [0..5]  4 路摇杆，各 11bit 连续拼接
+   [5]     bit7:6=左拨杆  bit5:4=右拨杆（上1 下2 中3）
+   [6..11] 鼠标 x/y/z 速度（int16 小端）
+   [12..13] 鼠标左/右键
+   [14..15] 键盘位掩码
+   [16..17] 拨轮（11bit，中位 1024） */
+static void dr16_parse(const uint8_t *b, dr16_state_t *s)
 {
-    out->ch0 = (int16_t)((p[0] | (p[1] << 8)) & 0x07FF) - 1024;
-    out->ch1 = (int16_t)(((p[1] >> 3) | (p[2] << 5)) & 0x07FF) - 1024;
-    out->ch2 = (int16_t)(((p[2] >> 6) | (p[3] << 2) | (p[4] << 10)) & 0x07FF) - 1024;
-    out->ch3 = (int16_t)(((p[4] >> 1) | (p[5] << 7)) & 0x07FF) - 1024;
+    s->ch0 = dr16_channel(b, 0);
+    s->ch1 = dr16_channel(b, 11);
+    s->ch2 = dr16_channel(b, 22);
+    s->ch3 = dr16_channel(b, 33);
 
-    out->sw_right = (dr16_sw_t)((p[5] >> 4) & 0x03);
-    out->sw_left  = (dr16_sw_t)(((p[5] >> 4) & 0x0C) >> 2);
+    s->sw_left  = (dr16_sw_t)((b[5] >> 6) & 0x03u);
+    s->sw_right = (dr16_sw_t)((b[5] >> 4) & 0x03u);
 
-    out->mouse_x = (int16_t)(p[6] | (p[7] << 8));
-    out->mouse_y = (int16_t)(p[8] | (p[9] << 8));
-    out->mouse_z = (int16_t)(p[10] | (p[11] << 8));
-    out->mouse_l = p[12] != 0u;
-    out->mouse_r = p[13] != 0u;
+    s->mouse_x = (int16_t)(b[6]  | ((uint16_t)b[7]  << 8));
+    s->mouse_y = (int16_t)(b[8]  | ((uint16_t)b[9]  << 8));
+    s->mouse_z = (int16_t)(b[10] | ((uint16_t)b[11] << 8));
+    s->mouse_l = b[12];
+    s->mouse_r = b[13];
 
-    out->key = (uint16_t)(p[14] | (p[15] << 8));
-
-    out->wheel = (int16_t)((p[16] | (p[17] << 8)) & 0x07FF) - 1024;
+    s->key   = (uint16_t)(b[14] | ((uint16_t)b[15] << 8));
+    s->wheel = (int16_t)((b[16] | ((uint16_t)b[17] << 8)) & 0x07FFu) - DR16_CH_CENTER;
 }
 
-int dr16_init(void)
+/* ---------------- 接收 ---------------- */
+
+/* UART5 接收事件处理（IDLE / DMA 完成），由 bsp/uart.c 的
+   HAL_UARTEx_RxEventCallback 分发进来（HAL 注册回调未开启，
+   全工程只有一个弱回调实现，按句柄分发） */
+void dr16_rx_event(UART_HandleTypeDef *huart, uint16_t size)
 {
-    /* DR16 是 8 数据位 + 偶校验；CubeMX 常配成 8N1，这里纠正为 9B 字长含校验（8E1） */
-    if (huart5.Init.WordLength != UART_WORDLENGTH_9B ||
-        huart5.Init.Parity != UART_PARITY_EVEN) {
-        huart5.Init.WordLength = UART_WORDLENGTH_9B;
-        huart5.Init.Parity     = UART_PARITY_EVEN;
-        if (HAL_UART_Init(&huart5) != HAL_OK) return -1;
+    /* DCache 开启时先失效缓存行，确保读到 DMA 写入的新字节 */
+    SCB_InvalidateDCache_by_Addr((uint32_t *)dma_rx_buf, (int32_t)sizeof(dma_rx_buf));
+
+    /* 循环 DMA + 帧间空闲：一次事件通常正好是一整帧。
+       长度不符说明字节流错位，丢弃，等下一帧重新对齐 */
+    if (size == DR16_FRAME_LEN) {
+        memcpy(frame_buf, dma_rx_buf, DR16_FRAME_LEN);
+        frame_tick  = HAL_GetTick();
+        frame_ready = true;
     }
 
-    memset(&s_state, 0, sizeof(s_state));
-    s_state.sw_left  = DR16_SW_MID;
-    s_state.sw_right = DR16_SW_MID;
-    s_old_pos = 0;
-    s_win_cnt = 0;
+    /* 重新挂接收（复位 DMA 计数与缓冲位置，与 bsp_uart_rx_init 同一写法） */
+    HAL_UARTEx_ReceiveToIdle_DMA(huart, dma_rx_buf, DR16_FRAME_LEN);
+    __HAL_DMA_DISABLE_IT(huart->hdmarx, DMA_IT_HT);
+}
 
-    if (HAL_UARTEx_ReceiveToIdle_DMA(&huart5, dma_buf, DR16_DMA_BUF_LEN) != HAL_OK) {
-        return -1;
+/* ---------------- 对外接口 ---------------- */
+
+void dr16_init(void)
+{
+    /* DBUS 为 8E1：CubeMX 默认生成 8N1，这里改写校验位后重新初始化。
+       100000 波特率已由 MX_UART5_Init 配置；8 数据位+偶校验时
+       HAL 自动按 9bit 字长（含校验位）设置 */
+    huart5.Init.Parity = UART_PARITY_EVEN;
+    if (HAL_UART_Init(&huart5) != HAL_OK) {
+        return;
     }
-    /* 循环 DMA 下不需要半满/空闲回调，关掉减少中断 */
+
+    HAL_UARTEx_ReceiveToIdle_DMA(&huart5, dma_rx_buf, DR16_FRAME_LEN);
     __HAL_DMA_DISABLE_IT(huart5.hdmarx, DMA_IT_HT);
-    __HAL_UART_DISABLE_IT(&huart5, UART_IT_IDLE);
-
-    s_started = true;
-    return 0;
-}
-
-/* 从 DMA 环形缓冲取出新增字节，喂入滑动窗口逐字节找帧 */
-static void feed_bytes(void)
-{
-    uint16_t pos = (uint16_t)(DR16_DMA_BUF_LEN -
-                              __HAL_DMA_GET_COUNTER(huart5.hdmarx));
-    if (pos >= DR16_DMA_BUF_LEN) pos = 0;
-
-    if (pos != s_old_pos) {
-        /* 若 DCache 开启，先失效缓冲对应缓存行，确保读到 DMA 写入的新字节 */
-        SCB_InvalidateDCache_by_Addr((uint32_t *)dma_buf, (int32_t)DR16_DMA_BUF_LEN);
-    }
-
-    while (pos != s_old_pos) {
-        uint8_t b = dma_buf[s_old_pos];
-        s_old_pos = (uint16_t)((s_old_pos + 1u) % DR16_DMA_BUF_LEN);
-
-        /* 滑动窗口：前移一格，尾部放新字节 */
-        if (s_win_cnt < DR16_FRAME_LEN) {
-            s_win[s_win_cnt++] = b;
-        } else {
-            memmove(&s_win[0], &s_win[1], DR16_FRAME_LEN - 1u);
-            s_win[DR16_FRAME_LEN - 1u] = b;
-        }
-
-        if (s_win_cnt == DR16_FRAME_LEN && frame_valid(s_win)) {
-            dr16_state_t tmp;
-            frame_parse(s_win, &tmp);
-            tmp.last_ms   = HAL_GetTick();
-            tmp.frame_cnt = s_state.frame_cnt + 1u;
-            tmp.online    = true;
-
-            uint32_t primask = __get_PRIMASK();
-            __disable_irq();
-            s_state = tmp;
-            if (primask == 0u) __enable_irq();
-
-            /* 对齐成功：清窗口重新攒一帧，避免同一帧被重复计入 */
-            s_win_cnt = 0;
-        }
-    }
 }
 
 void dr16_update(void)
 {
-    if (!s_started) return;
+    /* 取走最新一帧（关中断保护拷贝，临界区仅几微秒） */
+    uint8_t buf[DR16_FRAME_LEN];
+    bool    have;
 
-    feed_bytes();
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    have = frame_ready;
+    if (have) {
+        memcpy(buf, frame_buf, DR16_FRAME_LEN);
+        frame_ready = false;
+    }
+    __set_PRIMASK(primask);
 
-    /* 离线判定：超时未收到有效帧 */
-    if (s_state.online &&
-        (HAL_GetTick() - s_state.last_ms) > DR16_OFFLINE_MS) {
-        uint32_t primask = __get_PRIMASK();
-        __disable_irq();
-        memset(&s_state, 0, sizeof(s_state));
-        s_state.sw_left  = DR16_SW_MID;
-        s_state.sw_right = DR16_SW_MID;
-        if (primask == 0u) __enable_irq();
+    if (have) {
+        dr16_state_t s;
+        dr16_parse(buf, &s);
+        if (dr16_frame_valid(&s)) {
+            state  = s;
+            online = true;
+        }
+    }
+
+    /* 离线判定：超时未收到有效帧（遥控器关机/失联/接收机掉线） */
+    if (online && (HAL_GetTick() - frame_tick) > DR16_OFFLINE_MS) {
+        online = false;
     }
 }
 
 bool dr16_get_state(dr16_state_t *out)
 {
-    if (out == NULL) return false;
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    *out = s_state;
-    if (primask == 0u) __enable_irq();
-    return out->online;
-}
-
-bool dr16_is_online(void)
-{
-    return s_state.online;
-}
-
-int16_t dr16_get_ch(uint8_t idx)
-{
-    if (!s_state.online || idx > 3u) return 0;
-    switch (idx) {
-        case 0: return s_state.ch0;
-        case 1: return s_state.ch1;
-        case 2: return s_state.ch2;
-        default: return s_state.ch3;
+    if (out == NULL) {
+        return false;
     }
-}
-
-dr16_sw_t dr16_get_sw_left(void)
-{
-    return s_state.online ? s_state.sw_left : DR16_SW_MID;
-}
-
-dr16_sw_t dr16_get_sw_right(void)
-{
-    return s_state.online ? s_state.sw_right : DR16_SW_MID;
-}
-
-bool dr16_key_pressed(uint8_t bit)
-{
-    if (!s_state.online || bit > 15u) return false;
-    return (s_state.key & (uint16_t)(1u << bit)) != 0u;
+    if (!online) {
+        memset(out, 0, sizeof(*out));
+        return false;
+    }
+    *out = state;
+    return true;
 }

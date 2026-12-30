@@ -39,6 +39,11 @@ void bsp_uart_rx_init(bsp_uart_e device)
 
  void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
  {
+ /* UART5(DBUS) 的接收事件交给遥控器驱动处理 */
+ if (huart == &huart5) {
+  dr16_rx_event(huart, Size);
+  return;
+ }
  //代码。。。。。。。。
  bsp_uart_e device;
  for (device = 0; device < BSP_UART_DEVICE_COUNT; device++) {

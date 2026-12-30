@@ -29,6 +29,10 @@
 #include "gm6020.h"
 #include "pid.h"
 #include "dr16.h"
+#include "attitude.h"
+#include  "vofa.h"
+#include "motor_control.h"
+#include  "ws2812_h723.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -38,8 +42,8 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-static PID_TypeDef spd_pid;   /* 速度环 */
-static PID_TypeDef pos_pid;   /* 位置环 */
+static PID_TypeDef spd_pid;   // 速度环
+static PID_TypeDef pos_pid;   // 位置环
 extern gm6020_t       m1;
 extern gm6020_group_t g1;
 /* USER CODE END PD */
@@ -67,6 +71,20 @@ const osThreadAttr_t myTask02_attributes = {
   .stack_size = 128 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
+/* Definitions for attitudeTask */
+osThreadId_t attitudeTaskHandle;
+const osThreadAttr_t attitudeTask_attributes = {
+  .name = "attitudeTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityHigh,
+};
+/* Definitions for attitudeOutTask */
+osThreadId_t attitudeOutTaskHandle;
+const osThreadAttr_t attitudeOutTask_attributes = {
+  .name = "attitudeOutTask",
+  .stack_size = 512 * 4,
+  .priority = (osPriority_t) osPriorityLow,
+};
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -75,6 +93,8 @@ const osThreadAttr_t myTask02_attributes = {
 
 void StartDefaultTask(void *argument);
 void StartTask02(void *argument);
+void StartAttitudeTask(void *argument);
+void StartAttitudeOutTask(void *argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -111,6 +131,12 @@ void MX_FREERTOS_Init(void) {
   /* creation of myTask02 */
   myTask02Handle = osThreadNew(StartTask02, NULL, &myTask02_attributes);
 
+  /* creation of attitudeTask */
+  attitudeTaskHandle = osThreadNew(StartAttitudeTask, NULL, &attitudeTask_attributes);
+
+  /* creation of attitudeOutTask */
+  attitudeOutTaskHandle = osThreadNew(StartAttitudeOutTask, NULL, &attitudeOutTask_attributes);
+
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
@@ -131,19 +157,22 @@ void MX_FREERTOS_Init(void) {
 void StartDefaultTask(void *argument)
 {
   /* USER CODE BEGIN StartDefaultTask */
-            // PID_Init(&pos_pid, 100.0f, 0.0f, 0.0f, 200.0f, 200.0f);
+ uint32_t tick;
+  motor_control_init();
+  tick=osKernelGetTickCount();
   /* Infinite loop */
   for(;;)
   {
     // float angle = (float)m1.ecd * 6.2831853f / 8192.0f;  // 0~2π rad
-    // float angle_target=1.57f; //弧度制90
+    // float angle_target=3.14f; //弧度制90
     // float speed_target = PID_Calc(&pos_pid,angle_target, angle);
     // float curr = PID_Calc(&spd_pid, speed_target, (float)m1.speed_rpm);
     //
     // gm6020_set_current(&m1, curr);
     // gm6020_flush(&m1);
-     dr16_update();   /* 解析遥控器 DMA 数据并更新状态 */
-     osDelay(1);
+     motor_control_update();
+     tick+=1u;
+    osDelayUntil(tick);
   }
   /* USER CODE END StartDefaultTask */
 }
@@ -158,19 +187,91 @@ void StartDefaultTask(void *argument)
 void StartTask02(void *argument)
 {
   /* USER CODE BEGIN StartTask02 */
-  PID_Init(&spd_pid, 0.01f, 0.001f, 0.0f, 1.0f, 500.0f);
+  motor_status_t st;
+  uint32_t tick;
+  tick=osKernelGetTickCount();
   /* Infinite loop */
   for(;;)
   {
-    float target_rpm = 60.0f;                       /* 目标转速 */
-    float curr = PID_Calc(&spd_pid, target_rpm, (float)m1.speed_rpm);
-
-    gm6020_set_current(&m1, curr);                  /* 写目标 */
-    gm6020_flush(&m1);
-    osDelay(1);
+    motor_control_get_status(&st);
+    switch (st.state)
+    {
+    case MOTOR_STATE_DISABLED:
+      RGB_DISABLED();break;
+    case MOTOR_STATE_RUN:
+      RGB_RUN();break;
+    case MOTOR_STATE_RC_LOST:
+      RGB_RC_LOST();break;
+    case MOTOR_STATE_FAULT:
+      RGB_FAULT();break;
+      default:
+      ws2812_off();break;
+    }
+    // float target_rpm = 100.0f;                       //目标转速-----转每分钟
+    // float curr = PID_Calc(&spd_pid, target_rpm, (float)m1.speed_rpm);
+    //
+    // gm6020_set_current(&m1, curr);
+    // gm6020_flush(&m1);
+    tick+=100u;
+    osDelayUntil(tick);
 
   }
   /* USER CODE END StartTask02 */
+}
+
+/* USER CODE BEGIN Header_StartAttitudeTask */
+/**
+* @brief Function implementing the attitudeTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartAttitudeTask */
+void StartAttitudeTask(void *argument)
+{
+  /* USER CODE BEGIN StartAttitudeTask */
+  /* Infinite loop */
+  uint32_t tick;
+
+  (void)argument;
+
+  attitude_init();
+  tick = osKernelGetTickCount();
+  for(;;)
+  {
+    attitude_update();
+    tick += 1U;
+    osDelayUntil(tick);//保持固定周期
+  }
+  /* USER CODE END StartAttitudeTask */
+}
+
+/* USER CODE BEGIN Header_StartAttitudeOutTask */
+/**
+* @brief Function implementing the attitudeOutTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartAttitudeOutTask */
+void StartAttitudeOutTask(void *argument)
+{
+  /* USER CODE BEGIN StartAttitudeOutTask */
+  /* Infinite loop */
+  attitude_t att;
+  uint32_t tick;
+  motor_status_t st;
+  tick = osKernelGetTickCount();//这样写可以精准控制频率
+  for(;;)//姿态角和电机状态合并
+  {
+    attitude_get(&att);
+    motor_control_get_status(&st);
+    Vofa_FireWater("%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%d,%d,%d\r\n",
+                   att.roll, att.pitch, att.yaw,
+                   st.target_rpm, st.actual_rpm, st.current_cmd,
+                   (int)st.rc_online, (int)st.motor_online, (int)st.state);
+    tick += 10U;
+    osDelayUntil(tick);
+  }
+  /* USER CODE END StartAttitudeOutTask */
 }
 
 /* Private application code --------------------------------------------------*/

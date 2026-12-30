@@ -25,22 +25,23 @@ typedef struct gm6020_group gm6020_group_t;
 
 // 组帧对象：一帧 CAN 覆盖 4 个槽位
 struct gm6020_group {
-    uint32_t   tx_id;          /* 本组控制帧 ID：0x1FF/0x2FF/0x1FE/0x2FE */
-    bool       current_mode;   /* false=电压组，true=电流组 */
-    gm6020_t  *slot[4];        /* 槽位 -> 电机对象，空槽发 0 */
+    uint32_t   tx_id;
+    bool       current_mode;   // false=电压组，true=电流组
+    gm6020_t  *slot[4];        // 槽位 -> 电机对象，空槽发 0
 };
 
 struct gm6020 {
     uint8_t         id;
     gm6020_group_t *group;
-    uint8_t         slot;        // 组内槽位 0~3
-    int16_t         cmd_raw;     // 控制目标原始码 -25000~25000
-    /* 反馈（原始码） */
+    uint8_t         slot;
+    int16_t         cmd_raw;
+    //--------------反馈（原始码）------------------------------------
     uint16_t        ecd;         // 编码器 0~8191 角度（未解算）
     int16_t         speed_rpm;   // 转速 rpm
     int16_t         current;     // 电流原始值
-    uint8_t         temp;        // 温度 ℃
+    uint8_t         temp;
     bool            online;      // 是否收到过反馈
+    uint32_t        last_rx_tick; // 最近一次收到反馈的 HAL tick，用于判断超时
 };
 
 // 组初始化：group_no 0 = ID1~4，1 = ID5~7；current_mode false=电压 true=电流

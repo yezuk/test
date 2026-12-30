@@ -33,10 +33,11 @@
 
 #include "bsp_can.h"
 #include "bsp_imu.h"
-#include "buzzer.h"
+#include "../../bsp/Inc/buzzer.h"
 #include "gm6020.h"
 #include "uart.h"
 #include "dr16.h"
+#include "ws2812_h723.h"
 
 /* USER CODE END Includes */
 
@@ -122,20 +123,15 @@ int main(void)
   MX_SPI2_Init();
   MX_UART5_Init();
   /* USER CODE BEGIN 2 */
-  BSP_CAN_Init();
+  //warning_buzzer();
   bsp_uart_rx_init(E_UART_10);
   imu_init();
-
-  dr16_init();
-
-  BSP_CAN_RegisterRxCallback(on_can_rx);
+  ws2812_init(&hspi6);
   gm6020_group_init(&g1, 0,true);
   gm6020_init(&m1, 1, &g1);
-  gm6020_set_current(&m1,1.0f);
-  /*gm6020_flush(&m1);*/
-
-  //warning_buzzer();
-
+  BSP_CAN_RegisterRxCallback(on_can_rx);
+  BSP_CAN_Init();
+  dr16_init();
   // HAL_Delay(500);
 
 

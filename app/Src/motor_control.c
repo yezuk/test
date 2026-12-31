@@ -44,7 +44,7 @@ static float stick_to_target(int16_t stick)
 
 void motor_control_init(void)
 {
-    PID_Init(&speed_pid, 0.01f, 0.0001f, 0.0f, MOTOR_CURRENT_MAX, 500.0f);
+    PID_Init(&speed_pid, 0.001f, 0.0001f, 0.0f, MOTOR_CURRENT_MAX, 500.0f);
 
     state = MOTOR_STATE_DISABLED;
     arm_ready = false;

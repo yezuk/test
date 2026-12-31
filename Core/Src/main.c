@@ -132,6 +132,7 @@ int main(void)
   BSP_CAN_RegisterRxCallback(on_can_rx);
   BSP_CAN_Init();
   dr16_init();
+
   // HAL_Delay(500);
 
 

@@ -119,19 +119,19 @@ void RGB_ture()
 void RGB_DISABLED()
 {
     ws2812_set_brightness(100);
-    ws2812_set_color_and_show(0,255,0);
+    ws2812_set_color_and_show(0,0,255);
 }
 void RGB_RUN()
 {
     ws2812_set_brightness(100);
-    ws2812_set_color_and_show(0,0,255);
+    ws2812_set_color_and_show(0,0,0);
 }
 void RGB_RC_LOST()
 {
     if ((HAL_GetTick()/250u)&1u)
  {
     ws2812_set_brightness(100);
-    ws2812_set_color_and_show(255,255,0);
+    ws2812_set_color_and_show(100,255,0);
  }else{ws2812_off();}
 
 }

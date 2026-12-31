@@ -55,8 +55,6 @@ void bsp_uart_rx_init(bsp_uart_e device)
       DCache 未开启时该操作无副作用 */
    SCB_InvalidateDCache_by_Addr((uint32_t *)dma_rx_buf, (int32_t)UART_DMA_RX_SIZE);
 
-   /* 把本次收到的字节写入指令环形队列（内部推进 writeIndex），
-      上层用 Command_GetCommand() 解析完整指令 */
    if (Size > 0u && Size <= UART_DMA_RX_SIZE) {
        Command_Write(dma_rx_buf, (uint8_t)Size);
    }

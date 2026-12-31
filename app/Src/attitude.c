@@ -33,6 +33,11 @@ static float ix = 0.0f;
 static float iy = 0.0f;
 static float iz = 0.0f;
 
+/* 上电静态校准得到的陀螺零偏，单位 °/s */
+static float gyro_bias_x = 0.0f;
+static float gyro_bias_y = 0.0f;
+static float gyro_bias_z = 0.0f;
+
 static attitude_t attitude_now;
 
 /* 测频率用的统计量 */
@@ -122,6 +127,44 @@ static void quat_to_euler(float *roll, float *pitch, float *yaw)
                   1.0f - 2.0f * (q2 * q2 + q3 * q3)) * ATT_RAD2DEG;
 }
 
+/* 上电时保持静止，采样一段时间求平均作为陀螺零偏 */
+#define ATT_GYRO_CALIB_SAMPLES  500U
+
+static void gyro_calibrate(void)
+{
+    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+    uint32_t n = 0U;
+    uint32_t fail = 0U;
+
+    for (uint32_t i = 0U; i < ATT_GYRO_CALIB_SAMPLES; i++)
+    {
+        float gx, gy, gz;
+
+        if (imu_read_gyro(&gx, &gy, &gz) == IMU_OK)
+        {
+            sx += gx;
+            sy += gy;
+            sz += gz;
+            n++;
+        }
+        else
+        {
+            fail++;
+            if (fail > 10U)
+                break;
+        }
+
+        osDelay(1U);
+    }
+
+    if (n > 0U)
+    {
+        gyro_bias_x = sx / (float)n;
+        gyro_bias_y = sy / (float)n;
+        gyro_bias_z = sz / (float)n;
+    }
+}
+
 void attitude_init(void)
 {
     q0 = 1.0f;
@@ -132,6 +175,11 @@ void attitude_init(void)
     ix = 0.0f;
     iy = 0.0f;
     iz = 0.0f;
+
+    gyro_bias_x = 0.0f;
+    gyro_bias_y = 0.0f;
+    gyro_bias_z = 0.0f;
+    gyro_calibrate();
 
     attitude_now.roll = 0.0f;
     attitude_now.pitch = 0.0f;
@@ -161,9 +209,9 @@ void attitude_update(void)
 
     if (imu_read(&imu) == IMU_OK)
     {
-        mahony_update(imu.gyro_x * ATT_DEG2RAD,
-                      imu.gyro_y * ATT_DEG2RAD,
-                      imu.gyro_z * ATT_DEG2RAD,
+        mahony_update((imu.gyro_x - gyro_bias_x) * ATT_DEG2RAD,
+                      (imu.gyro_y - gyro_bias_y) * ATT_DEG2RAD,
+                      (imu.gyro_z - gyro_bias_z) * ATT_DEG2RAD,
                       imu.acc_x, imu.acc_y, imu.acc_z,
                       ATT_DT);
 

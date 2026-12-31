@@ -5,7 +5,7 @@
 
 #define BSP_UART_DEVICE_COUNT 6
 
-
+//增加串口直接在这添，后面代码改参数就可以
 typedef enum {
     E_UART_10
 

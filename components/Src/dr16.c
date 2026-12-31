@@ -1,20 +1,8 @@
 /**
  * @file    dr16.c
  * @brief   大疆 DR16 遥控器接收驱动（DBUS 协议，DM-MC-Board02 / UART5）
- *
- * 协议要点：
- *   - 100000bps、8 数据位、偶校验、1 停止位（8E1），反相 TTL 电平，
- *     DM-MC-Board02 板载反相电路，接收机直接插 UART5 口即可；
- *   - 遥控器与接收机对频后，每 14ms 发一帧 18 字节，帧间有空闲间隔；
- *   - 通道为 11bit 小端拼接：中位 1024，满行程 ±660。
- *
- * 数据流：
- *   UART5 RX --DMA循环--> dma_rx_buf(SRAM4) --IDLE中断--> frame_buf
- *   --dr16_update()--> state --dr16_get_state()--> 上层应用
- *
- * 上层只用 dr16_init / dr16_update / dr16_get_state 三个接口，
- * 不接触原始数据包。
- */
+*/
+//此驱动由ai编写
 #include "dr16.h"
 #include "usart.h"
 #include <string.h>
@@ -39,9 +27,6 @@ static bool         online;
 
 /* ---------------- 帧解析 ---------------- */
 
-/* 从字节流第 bitpos 位起取一个 11bit 通道（小端），减去中位。
-   4 路摇杆在 b[0..5] 内按 11bit 连续排布（共 44bit），其中 ch2 跨
-   b2/b3/b4 三个字节，故用 64bit 位流统一提取，避免逐通道拼字节出错 */
 static int16_t dr16_channel(const uint8_t *b, uint8_t bitpos)
 {
     uint64_t v = 0;
@@ -92,23 +77,16 @@ static void dr16_parse(const uint8_t *b, dr16_state_t *s)
 
 /* ---------------- 接收 ---------------- */
 
-/* UART5 接收事件处理（IDLE / DMA 完成），由 bsp/uart.c 的
-   HAL_UARTEx_RxEventCallback 分发进来（HAL 注册回调未开启，
-   全工程只有一个弱回调实现，按句柄分发） */
 void dr16_rx_event(UART_HandleTypeDef *huart, uint16_t size)
 {
-    /* DCache 开启时先失效缓存行，确保读到 DMA 写入的新字节 */
     SCB_InvalidateDCache_by_Addr((uint32_t *)dma_rx_buf, (int32_t)sizeof(dma_rx_buf));
 
-    /* 循环 DMA + 帧间空闲：一次事件通常正好是一整帧。
-       长度不符说明字节流错位，丢弃，等下一帧重新对齐 */
     if (size == DR16_FRAME_LEN) {
         memcpy(frame_buf, dma_rx_buf, DR16_FRAME_LEN);
         frame_tick  = HAL_GetTick();
         frame_ready = true;
     }
 
-    /* 重新挂接收（复位 DMA 计数与缓冲位置，与 bsp_uart_rx_init 同一写法） */
     HAL_UARTEx_ReceiveToIdle_DMA(huart, dma_rx_buf, DR16_FRAME_LEN);
     __HAL_DMA_DISABLE_IT(huart->hdmarx, DMA_IT_HT);
 }
@@ -117,9 +95,7 @@ void dr16_rx_event(UART_HandleTypeDef *huart, uint16_t size)
 
 void dr16_init(void)
 {
-    /* DBUS 为 8E1：CubeMX 默认生成 8N1，这里改写校验位后重新初始化。
-       100000 波特率已由 MX_UART5_Init 配置；8 数据位+偶校验时
-       HAL 自动按 9bit 字长（含校验位）设置 */
+    huart5.Init.WordLength = UART_WORDLENGTH_9B;
     huart5.Init.Parity = UART_PARITY_EVEN;
     if (HAL_UART_Init(&huart5) != HAL_OK) {
         return;

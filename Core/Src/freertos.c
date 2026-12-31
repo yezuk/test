@@ -264,10 +264,10 @@ void StartAttitudeOutTask(void *argument)
   {
     attitude_get(&att);
     motor_control_get_status(&st);
-    Vofa_FireWater("%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%d,%d,%d\r\n",
+    Vofa_FireWater("%.2f,%.2f,%.2f,%.1f,%.1f,%.3f\r\n",
                    att.roll, att.pitch, att.yaw,
-                   st.target_rpm, st.actual_rpm, st.current_cmd,
-                   (int)st.rc_online, (int)st.motor_online, (int)st.state);
+                   st.target_rpm, st.actual_rpm, st.current_cmd
+                   );
     tick += 10U;
     osDelayUntil(tick);
   }
